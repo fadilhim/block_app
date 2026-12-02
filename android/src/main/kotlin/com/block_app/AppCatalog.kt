@@ -53,13 +53,6 @@ internal object AppCatalog {
         packageName
     }
 
-    /** The launcher app itself, never blocked by an allow list. */
-    fun homePackage(packageManager: PackageManager): String? {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        return packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            ?.activityInfo?.packageName
-    }
-
     private fun iconPng(packageManager: PackageManager, packageName: String): ByteArray? = try {
         val bitmap = packageManager.getApplicationIcon(packageName).toBitmap(ICON_SIZE_PX, ICON_SIZE_PX)
         ByteArrayOutputStream().use { stream ->

@@ -41,6 +41,7 @@ internal class OverlayHost(
     private var engine: FlutterEngine? = null
     private var channel: MethodChannel? = null
     private var view: FlutterView? = null
+    private var windowAdded = false
 
     /**
      * Last content sent to the overlay engine. The engine's Dart side is not
@@ -49,22 +50,23 @@ internal class OverlayHost(
      */
     private var pending: Map<String, Any>? = null
 
-    val isShowing: Boolean get() = view != null
+    val isShowing: Boolean get() = windowAdded
 
     fun show(packageName: String, label: String, style: OverlayStyleMessage) {
-        val overlayChannel = ensureChannel()
+        val overlayChannel = ensureEngine()
+        val flutterView = checkNotNull(view)
 
-        if (view == null) {
-            val flutterView = FlutterView(context)
-            flutterView.attachToFlutterEngine(checkNotNull(engine))
+        // The view is created once and stays attached to the engine. Re-attaching
+        // a fresh FlutterView per show leaves it with a zero-size surface, and
+        // the window then paints the previous frame or nothing at all.
+        if (!windowAdded) {
             try {
                 windowManager.addView(flutterView, windowParams())
             } catch (e: Exception) {
                 Log.w(TAG, "Overlay permission missing or window rejected", e)
-                flutterView.detachFromFlutterEngine()
                 return
             }
-            view = flutterView
+            windowAdded = true
         }
 
         val content = mapOf(
@@ -82,28 +84,28 @@ internal class OverlayHost(
     }
 
     fun hide() {
-        val flutterView = view ?: return
-        view = null
+        if (!windowAdded) return
+        windowAdded = false
         pending = null
         channel?.invokeMethod("hide", null)
         try {
-            windowManager.removeView(flutterView)
+            windowManager.removeView(view)
         } catch (e: Exception) {
             Log.w(TAG, "Could not remove overlay view", e)
         }
-        // Removing the window does not unregister the view's engine listeners.
-        flutterView.detachFromFlutterEngine()
     }
 
     fun destroy() {
         hide()
         channel?.setMethodCallHandler(null)
         channel = null
+        view?.detachFromFlutterEngine()
+        view = null
         engine?.destroy()
         engine = null
     }
 
-    private fun ensureChannel(): MethodChannel {
+    private fun ensureEngine(): MethodChannel {
         channel?.let { return it }
 
         val loader = FlutterInjector.instance().flutterLoader()
@@ -143,6 +145,7 @@ internal class OverlayHost(
 
         engine = newEngine
         channel = newChannel
+        view = FlutterView(context).also { it.attachToFlutterEngine(newEngine) }
         return newChannel
     }
 

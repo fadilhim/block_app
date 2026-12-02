@@ -34,8 +34,16 @@ Nothing in `0.0.x` promised stability, so this is `0.1.0` rather than `0.0.2`.
   cross isolates, so the overlay takes an `OverlayStyle`.
 - Foreground detection only reads `ACTIVITY_RESUMED`, which removes the paused
   event flipping the result, and polls every 200 ms instead of 500 ms.
+- An allow list blocks every package not listed, minus the host app. It does not
+  try to guess the launcher: `PackageManager` resolves the HOME intent to a
+  different package than the system actually shows on some builds (AOSP Settings
+  declares `CATEGORY_HOME`), which silently exempted the Settings app from every
+  allow list. Consumers list their launcher in the allow list.
 - A dismissed overlay stays dismissed until the user leaves the blocked app,
   instead of being re-shown on the next poll.
+- The overlay engine and its `FlutterView` are created once per service and
+  reused. Creating a view per blocked launch left it with a zero-size surface,
+  which painted a stale frame from the previous block.
 - The service starts through `ContextCompat.startForegroundService`, so it does
   not crash when started from the background or a boot receiver.
 - The notification channel, notification id, preferences file, and service class

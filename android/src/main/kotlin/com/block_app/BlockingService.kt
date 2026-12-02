@@ -72,7 +72,6 @@ class BlockingService : Service() {
     private var overlayPackage: String? = null
     private var lastForeground: String? = null
     private var dismissedFor: String? = null
-    private var homePackage: String? = null
 
     /** Set before teardown so an in-flight poll cannot build a new overlay. */
     @Volatile
@@ -93,7 +92,6 @@ class BlockingService : Service() {
         )
 
         policy = BlockingConfigStore.loadPolicy(this)
-        homePackage = AppCatalog.homePackage(packageManager)
         instance = this
         poller.scheduleAtFixedRate({ pollSafely() }, 0, POLL_INTERVAL_MS, TimeUnit.MILLISECONDS)
     }
@@ -137,10 +135,10 @@ class BlockingService : Service() {
         val foreground = foregroundPackage() ?: lastForeground ?: return
 
         if (foreground != lastForeground) {
+            Log.d(TAG, "foreground changed to $foreground")
             lastForeground = foreground
             dismissedFor = null
         }
-
         val blocked = foreground != packageName && foreground != dismissedFor && isBlocked(foreground)
         mainHandler.post {
             if (destroyed) return@post
@@ -150,13 +148,12 @@ class BlockingService : Service() {
 
     private fun isBlocked(candidate: String): Boolean = when (policy.mode) {
         PolicyMode.BLOCKLIST -> policy.packages.contains(candidate)
-        PolicyMode.ALLOWLIST ->
-            !policy.packages.contains(candidate) &&
-                candidate != homePackage
+        PolicyMode.ALLOWLIST -> !policy.packages.contains(candidate)
     }
 
     private fun showOverlay(packageName: String) {
         if (overlayPackage == packageName && overlay?.isShowing == true) return
+        Log.d(TAG, "showing overlay for $packageName")
 
         val host = overlay ?: OverlayHost(this) { dismissOverlay() }.also { overlay = it }
         val label = AppCatalog.labelFor(packageManager, packageName)

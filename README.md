@@ -61,8 +61,8 @@ stops the service to match.
 // Block exactly these.
 await blockApp.applyPolicy(const AppPolicy.blocklist({'com.example.app'}));
 
-// Block everything except these. The plugin always allows its own app and the
-// launcher. Add the dialer and anything else the user must keep.
+// Block everything except these. The host app itself is always allowed; the
+// launcher, dialer and anything else the user must reach is the caller's job.
 await blockApp.applyPolicy(AppPolicy.allowlist(ExcludedApp.defaultGooglePackages));
 
 // Stop blocking.
@@ -120,6 +120,11 @@ Every call that can fail throws `BlockAppException`:
 - **Hard blocking.** A determined user can always switch apps faster than the
   overlay. `LockTaskMode` and device-owner provisioning are the only OS-level
   guarantees, and neither ships on the Play Store for consumers.
+- **Overlay over screens that opt out.** Android lets any window hide non-system
+  overlays (`HIDE_NON_SYSTEM_OVERLAY_WINDOWS`). Settings sets it, so the block
+  screen does not appear over Settings or any other screen that requests it. The
+  block is still detected and still emits an event, only the overlay is
+  suppressed. Nothing a plugin can override without system privileges.
 - **Accessibility-based detection.** An `AccessibilityService` on
   `TYPE_WINDOW_STATE_CHANGED` would be instant and cheaper, but Google Play
   restricts the accessibility API to accessibility purposes, so a consumer
