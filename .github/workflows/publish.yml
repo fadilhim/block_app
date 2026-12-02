@@ -1,11 +1,13 @@
 name: Publish
 
-# Requires automated publishing enabled for this package on pub.dev, pointing at
-# this workflow file. pub.dev then trusts the OIDC token from GitHub Actions, so
-# no pub.dev credential is stored in the repository.
+# Manual for now: this package is published from a local pub.dev credential.
+# Once automated publishing is enabled for the package on pub.dev (Admin ->
+# Automated publishing), uncomment the tag trigger. pub.dev then trusts the OIDC
+# token from GitHub Actions and no credential is stored anywhere.
 on:
-  push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+  # push:
+  #   tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 jobs:
   publish:
