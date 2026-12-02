@@ -1,185 +1,149 @@
-# Block App
+# block_app
 
-A Flutter plugin for blocking access to other apps on Android for productivity purposes.
+Android app blocking for Flutter.
 
-## Features
+A foreground service watches the foreground app and covers blocked apps with an
+overlay drawn by the plugin, driven by one declarative policy. The service
+enforces the policy natively, so blocking survives the host app being killed.
 
-- Get list of installed apps
-- Block and unblock specific apps
-- Display custom overlay UI when blocked apps are launched
-- Monitor blocked app launch attempts
-- Handle required Android permissions automatically
+The plugin **reacts** to a launch, it does not prevent one. Android gives a
+normal app no hook before another app starts, so a blocked app is visible for up
+to one poll interval (200 ms) before the overlay lands.
 
-## Installation
+## Requirements
 
-Add this to your package's pubspec.yaml file:
+- Android 7.0+ (`minSdk` 24)
+- Flutter 3.44+
+- Two special app accesses granted by the user, both checked with
+  [BlockApp.checkPermissions]:
+  - **Display over other apps** (`SYSTEM_ALERT_WINDOW`)
+  - **Usage access** (`PACKAGE_USAGE_STATS`)
+
+The plugin's manifest merges the permissions and declares its own foreground
+service. Consuming apps do not need to declare anything.
+
+## Install
 
 ```yaml
 dependencies:
-  block_app: ^0.0.1
+  block_app: ^0.1.0
 ```
-
-Then, run:
-
-```bash
-flutter pub get
-```
-
-## Android Setup
-
-The plugin requires the following permissions in your AndroidManifest.xml:
-
-```xml
-<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
-<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-```
-
-These permissions will be automatically added by the plugin.
 
 ## Usage
-
-### Initialize the plugin
 
 ```dart
 import 'package:block_app/block_app.dart';
 
 final blockApp = BlockApp();
 
-// Initialize with default configuration
 await blockApp.initialize();
 
-// Or with custom configuration
-await blockApp.initialize(
-  config: const AppBlockConfig(
-    defaultMessage: 'This app is blocked',
-    overlayBackgroundColor: Colors.black87,
-    overlayTextColor: Colors.white,
-    actionButtonText: 'Close',
-    autoStartService: true,
-    autoCheckPermissions: true,
-  ),
-);
-```
-
-### Get installed apps
-
-```dart
-// Get non-system apps
-final apps = await blockApp.getInstalledApps();
-
-// Include system apps
-final allApps = await blockApp.getInstalledApps(includeSystemApps: true);
-```
-
-### Block and unblock apps
-
-```dart
-// Block an app
-await blockApp.blockApp('com.example.app');
-
-// Unblock an app
-await blockApp.unblockApp('com.example.app');
-
-// Check if an app is blocked
-final isBlocked = await blockApp.isAppBlocked('com.example.app');
-
-// Get all blocked apps
-final blockedApps = await blockApp.getBlockedApps();
-
-// Block all apps (except current app and specified excludes)
-await blockApp.blockAllApps(
-  excludePackages: ['com.example.important_app'],
-  onlyUserApps: true, // Do not block system apps
-);
-
-// Unblock all apps
-await blockApp.unblockAllApps();
-
-// Manually start/stop the blocking service
-await blockApp.startBlockingService();
-await blockApp.stopBlockingService();
-```
-
-### Manage permissions
-
-```dart
-// Check permissions
 final permissions = await blockApp.checkPermissions();
-final hasOverlayPermission = permissions['hasOverlayPermission'];
-final hasUsageStatsPermission = permissions['hasUsageStatsPermission'];
+if (!permissions.allGranted) {
+  await blockApp.requestOverlayPermission();
+  await blockApp.requestUsageStatsPermission();
+  // Wait until the user comes back, then check again.
+}
 
-// Request permissions
-await blockApp.requestOverlayPermission();
-await blockApp.requestUsageStatsPermission();
-```
+await blockApp.applyPolicy(const AppPolicy.blocklist({'com.instagram.android'}));
 
-### Customize blocking overlay
-
-#### Using default UI with customization
-
-```dart
-// Create a default overlay with customization
-final overlay = blockApp.createDefaultBlockingOverlay(
-  customMessage: 'Focus on your work!',
-  actionButtonText: 'Return',
-  backgroundColor: Colors.black.withOpacity(0.9),
-  textColor: Colors.white,
-);
-```
-
-#### Using completely custom UI
-
-```dart
-// Initialize with custom UI builder
-await blockApp.initialize(
-  config: AppBlockConfig(
-    customOverlayBuilder: (context, packageName) {
-      return YourCustomOverlayWidget(packageName: packageName);
-    },
-  ),
-);
-```
-
-### Listen for blocked app attempts
-
-```dart
-blockApp.onBlockedAppDetected((packageName) {
-  print('User tried to open blocked app: $packageName');
-  // Handle the event
+blockApp.blockedApps.listen((event) {
+  debugPrint('blocked ${event.label} at ${event.timestamp}');
 });
 ```
 
-## Complete Example
+### Policies
 
-Check out the example app for a full implementation:
+A policy is data, not a sequence of calls. Applying it persists it and starts or
+stops the service to match.
 
 ```dart
-import 'package:flutter/material.dart';
-import 'package:block_app/block_app.dart';
+// Block exactly these.
+await blockApp.applyPolicy(const AppPolicy.blocklist({'com.example.app'}));
 
-void main() {
-  runApp(const MyApp());
-}
+// Block everything except these. The plugin always allows its own app and the
+// launcher. Add the dialer and anything else the user must keep.
+await blockApp.applyPolicy(AppPolicy.allowlist(ExcludedApp.defaultGooglePackages));
 
-class MyApp extends StatelessWidget {
-  const MyApp({Key? key}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'App Blocker',
-      theme: ThemeData(
-        primarySwatch: Colors.blue,
-      ),
-      home: const AppBlockExamplePage(),
-    );
-  }
-}
+// Stop blocking.
+await blockApp.applyPolicy(const AppPolicy.none());
 ```
 
-The plugin includes an example page that demonstrates all functionality.
+Read it back with `getPolicy()`. Pause and resume without touching the policy
+with `start()` and `stop()`.
+
+### Listing apps
+
+```dart
+final apps = await blockApp.getInstalledApps();                    // user apps
+final all = await blockApp.getInstalledApps(includeSystemApps: true);
+final withIcons = await blockApp.getInstalledApps(includeIcons: true);
+```
+
+Only apps with a launcher entry are listed. The plugin declares a `<queries>`
+intent for `MAIN`/`LAUNCHER` instead of `QUERY_ALL_PACKAGES`, which would be
+forced on every consuming app and is a Play policy problem.
+
+`includeIcons` reads and encodes every icon on a background thread. Turn it on
+only when you render them.
+
+### Overlay
+
+```dart
+await blockApp.initialize(
+  overlayStyle: const OverlayStyle(
+    title: 'Blocked',
+    message: 'Finish the task you started, then come back.',
+    actionLabel: 'Let me through',
+    backgroundColor: Color(0xF2101010),
+    textColor: Color(0xFFFFFFFF),
+    iconColor: Color(0xFFE53935),
+  ),
+);
+```
+
+The overlay runs in its own Flutter engine started by the service, so it takes
+data rather than a widget builder. `closeOverlay()` hides a visible overlay.
+
+### Errors
+
+Every call that can fail throws `BlockAppException`:
+
+- `BlockAppErrorCode.unsupportedPlatform` on any platform without an
+  implementation, including in tests with no fake platform.
+- `BlockAppErrorCode.nativeFailure` with the native message otherwise.
+
+## What this does not do
+
+- **iOS.** Screen Time app limits need the Family Controls entitlement, and the
+  OS draws the shield, so this overlay has no equivalent.
+- **Hard blocking.** A determined user can always switch apps faster than the
+  overlay. `LockTaskMode` and device-owner provisioning are the only OS-level
+  guarantees, and neither ships on the Play Store for consumers.
+- **Accessibility-based detection.** An `AccessibilityService` on
+  `TYPE_WINDOW_STATE_CHANGED` would be instant and cheaper, but Google Play
+  restricts the accessibility API to accessibility purposes, so a consumer
+  blocker using it gets rejected.
+
+## Development
+
+Generated channel code is committed. After editing `pigeons/block_app.dart`:
+
+```bash
+dart pub global activate pigeon 30.0.4
+dart pub global run pigeon --input pigeons/block_app.dart \
+  --dart_out lib/src/messages.g.dart \
+  --kotlin_out android/src/main/kotlin/com/block_app/messages/BlockAppMessages.kt \
+  --kotlin_package com.block_app.messages
+```
+
+Checks:
+
+```bash
+dart analyze
+flutter test
+cd example && flutter build apk --debug
+```
 
 ## License
 

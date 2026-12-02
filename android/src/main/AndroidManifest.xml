@@ -1,40 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest
-    xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    package="com.block_app">
-    
-    <!-- Overlay permission -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
-    
-    <!-- Notification permission -->
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    
-    <!-- Usage Stats permission -->
-    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
-        tools:ignore="ProtectedPermissions"/>
-        
-    <!-- Accessibility Service permission is handled through Android's Accessibility Settings -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Permissions needed for app blocking -->
+    <!-- Draw the blocking overlay over the blocked app. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- Read which app is in front. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- Keep the watcher alive, and restart it after a reboot. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <application>
-        <!-- App blocking service -->
-        <service
-            android:name=".AppBlockingService"
-            android:enabled="true"
-            android:exported="false" />
+    <!-- The foreground service posts its own notification. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-        <!-- Boot receiver to start service on device boot if needed -->
+    <!--
+        Package visibility for Android 11+. Only launcher apps are listed. The
+        plugin deliberately does not request QUERY_ALL_PACKAGES, which would be
+        forced on every consuming app and is a Play policy problem.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application>
+        <service
+            android:name=".BlockingService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Watches the foreground app and covers blocked apps with an overlay while the user's focus policy is active." />
+        </service>
+
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </receiver>
     </application>

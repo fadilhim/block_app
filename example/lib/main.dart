@@ -1,226 +1,184 @@
-import 'package:example/app_block_example_page.dart';
-import 'package:flutter/material.dart';
 import 'package:block_app/block_app.dart';
+import 'package:flutter/material.dart';
 
-/// A demo app that exercises all of BlockAppManager's methods:
-/// - check/request overlay, accessibility, notification, and usage-stats permissions
-/// - fetch installed apps
-/// - block an app by package name
-void main() {
-  runApp(const MyApp());
-}
+void main() => runApp(const BlockAppExample());
 
-class MyApp extends StatelessWidget {
-  const MyApp({Key? key}) : super(key: key);
+class BlockAppExample extends StatelessWidget {
+  const BlockAppExample({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Block App Example',
-      theme: ThemeData(primarySwatch: Colors.blue, useMaterial3: true),
+      title: 'block_app example',
+      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
       home: const HomePage(),
     );
   }
 }
 
-/// An example page that demonstrates how to use the app blocking functionality.
 class HomePage extends StatefulWidget {
-  /// Creates an app block example page.
-  const HomePage({Key? key}) : super(key: key);
+  const HomePage({super.key});
 
   @override
-  _HomePageState createState() => _HomePageState();
+  State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> {
   final BlockApp _blockApp = BlockApp();
-  final Map<String, bool> _permissions = {
-    'hasOverlayPermission': false,
-    'hasUsageStatsPermission': false,
-  };
-  bool _isInitialized = false;
+
+  List<AppInfo> _apps = const [];
+  final Set<String> _blocked = {};
+  BlockPermissions _permissions = const BlockPermissions(
+    canDrawOverlays: false,
+    hasUsageAccess: false,
+  );
+  String? _lastBlocked;
+  bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _initBlockApp();
-  }
-
-  Future<void> _initBlockApp() async {
-    await _blockApp.initialize(
-      config: const AppBlockConfig(
-        defaultMessage: 'This app has been blocked for productivity',
-        overlayBackgroundColor: Colors.black87,
-        overlayTextColor: Colors.white,
-        actionButtonText: 'Close',
-        autoStartService: true,
-      ),
-    );
-
-    setState(() {
-      _isInitialized = true;
+    _bootstrap();
+    _blockApp.blockedApps.listen((event) {
+      setState(() => _lastBlocked = event.label);
     });
-
-    _checkAllPermissions();
   }
 
-  Future<void> _checkAllPermissions() async {
+  Future<void> _bootstrap() async {
+    await _blockApp.initialize();
+    final policy = await _blockApp.getPolicy();
+    await _refreshPermissions();
+    final apps = await _blockApp.getInstalledApps();
+    if (!mounted) return;
+    setState(() {
+      _apps = apps;
+      _blocked
+        ..clear()
+        ..addAll(policy.mode == PolicyMode.blocklist ? policy.packages : const []);
+      _loading = false;
+    });
+  }
+
+  Future<void> _refreshPermissions() async {
     final permissions = await _blockApp.checkPermissions();
+    if (!mounted) return;
+    setState(() => _permissions = permissions);
+  }
+
+  Future<void> _apply() async {
+    await _blockApp.applyPolicy(AppPolicy.blocklist(_blocked));
+  }
+
+  void _toggle(String packageName, bool blocked) {
     setState(() {
-      _permissions.addAll(permissions);
+      if (blocked) {
+        _blocked.add(packageName);
+      } else {
+        _blocked.remove(packageName);
+      }
     });
+    _apply();
   }
 
-  Future<void> _requestOverlayPermission() async {
-    await _blockApp.requestOverlayPermission();
-    await _checkAllPermissions();
+  Future<void> _blockEverything() async {
+    // Everything except Google's apps, the usual focus-mode exception list.
+    await _blockApp.applyPolicy(AppPolicy.allowlist(ExcludedApp.defaultGooglePackages));
+    if (!mounted) return;
+    setState(_blocked.clear);
   }
 
-  Future<void> _requestUsageStatsPermission() async {
-    await _blockApp.requestUsageStatsPermission();
-    await _checkAllPermissions();
-  }
-
-  Future<void> _openAppBlockingPage() async {
-    if (_permissions['hasOverlayPermission']! &&
-        _permissions['hasUsageStatsPermission']!) {
-      Navigator.of(context).push(
-        MaterialPageRoute(builder: (context) => const AppBlockExamplePage()),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please grant all required permissions first'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
+  Future<void> _stop() async {
+    await _blockApp.applyPolicy(const AppPolicy.none());
+    if (!mounted) return;
+    setState(_blocked.clear);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_isInitialized) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-
     return Scaffold(
-      appBar: AppBar(title: const Text('Block App Example')),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Required Permissions',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-
-            // Overlay Permission
-            PermissionItem(
-              title: 'Display Over Other Apps',
-              isGranted: _permissions['hasOverlayPermission'] ?? false,
-              onCheck: _checkAllPermissions,
-              onRequest: _requestOverlayPermission,
-              description:
-                  'Required to show blocking overlay when a blocked app is launched',
-            ),
-
-            const SizedBox(height: 16),
-
-            // Usage Stats Permission
-            PermissionItem(
-              title: 'Usage Stats Access',
-              isGranted: _permissions['hasUsageStatsPermission'] ?? false,
-              onCheck: _checkAllPermissions,
-              onRequest: _requestUsageStatsPermission,
-              description: 'Required to detect when a blocked app is launched',
-            ),
-
-            const SizedBox(height: 32),
-
-            Center(
-              child: ElevatedButton.icon(
-                onPressed: _openAppBlockingPage,
-                icon: const Icon(Icons.block),
-                label: const Text('Open App Blocking Page'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 12,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class PermissionItem extends StatelessWidget {
-  final String title;
-  final bool isGranted;
-  final VoidCallback onCheck;
-  final VoidCallback onRequest;
-  final String description;
-
-  const PermissionItem({
-    Key? key,
-    required this.title,
-    required this.isGranted,
-    required this.onCheck,
-    required this.onRequest,
-    required this.description,
-  }) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        border: Border.all(
-          color: isGranted ? Colors.green : Colors.grey,
-          width: 1,
-        ),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                isGranted ? Icons.check_circle : Icons.error,
-                color: isGranted ? Colors.green : Colors.orange,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton(onPressed: onCheck, child: const Text('Check')),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: onRequest,
-                child: const Text('Request'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            description,
-            style: TextStyle(color: Colors.grey[700], fontSize: 12),
+      appBar: AppBar(
+        title: const Text('block_app example'),
+        actions: [
+          IconButton(
+            onPressed: () => _blockApp.closeOverlay(),
+            icon: const Icon(Icons.layers_clear),
+            tooltip: 'Hide overlay',
           ),
         ],
       ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator.adaptive())
+          : ListView(
+              children: [
+                _permissionsSection(context),
+                const Divider(height: 1),
+                if (_lastBlocked != null)
+                  ListTile(
+                    leading: const Icon(Icons.block, color: Colors.red),
+                    title: Text('Blocked: $_lastBlocked'),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.tonal(
+                          onPressed: _blockEverything,
+                          child: const Text('Block everything else'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: _stop,
+                          child: const Text('Stop blocking'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                for (final app in _apps)
+                  SwitchListTile(
+                    title: Text(app.label),
+                    subtitle: Text(app.packageName),
+                    value: _blocked.contains(app.packageName),
+                    onChanged: (value) => _toggle(app.packageName, value),
+                  ),
+              ],
+            ),
+    );
+  }
+
+  Widget _permissionsSection(BuildContext context) {
+    return Column(
+      children: [
+        SwitchListTile(
+          title: const Text('Draw over other apps'),
+          subtitle: const Text('SYSTEM_ALERT_WINDOW'),
+          value: _permissions.canDrawOverlays,
+          onChanged: (_) async {
+            await _blockApp.requestOverlayPermission();
+            await _refreshPermissions();
+          },
+        ),
+        SwitchListTile(
+          title: const Text('Usage access'),
+          subtitle: const Text('PACKAGE_USAGE_STATS'),
+          value: _permissions.hasUsageAccess,
+          onChanged: (_) async {
+            await _blockApp.requestUsageStatsPermission();
+            await _refreshPermissions();
+          },
+        ),
+        if (!_permissions.allGranted)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Text(
+              'Both grants are required. Toggle the switch, grant it in settings, '
+              'then come back to this screen.',
+            ),
+          ),
+      ],
     );
   }
 }
